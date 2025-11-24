@@ -1,0 +1,5 @@
+{
+  "name": "HydroAutoCA",
+  "description": "A specialized CAD/GIS automation tool for Hydrogeologists to create Groundwater Monitoring Reports (GWMR), featuring real-time ESRI integration, TIN generation, and DXF export capabilities.",
+  "requestFramePermissions": []
+}
