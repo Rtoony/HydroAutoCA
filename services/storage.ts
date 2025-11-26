@@ -1,4 +1,3 @@
-
 import { Project, Well, ProjectInfo } from '../types';
 import { INITIAL_WELLS, INITIAL_PROJECT_INFO } from '../constants';
 
@@ -41,9 +40,24 @@ export const deleteProject = (projectId: string): Project[] => {
   return projects;
 };
 
+// Robust ID generator that works in non-secure contexts
+const generateId = () => {
+    try {
+        // Check if crypto and randomUUID are available (secure context)
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+            return crypto.randomUUID();
+        }
+    } catch (e) {
+        // If randomUUID fails (e.g. access denied), fall through to fallback
+        console.warn("crypto.randomUUID failed, using fallback", e);
+    }
+    // Fallback for environments where crypto is unavailable or fails
+    return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+};
+
 export const createNewProject = (name: string, number: string): Project => {
   const newProject: Project = {
-    id: crypto.randomUUID(),
+    id: generateId(),
     lastModified: Date.now(),
     info: {
       ...INITIAL_PROJECT_INFO,

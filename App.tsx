@@ -1,6 +1,7 @@
-
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Database, Map as MapIcon, Play, Activity, Download, RefreshCw, Terminal, TrendingUp, AlertTriangle, ChevronRight, Maximize, X, CheckSquare, Square, Crosshair, Lock, Unlock, FileText, Save, Beaker, MoveUpRight, LineChart, Info, Layers, GripHorizontal, FolderOpen, Plus, Trash2, Upload, ArrowRight, Settings, Spline, ShieldAlert, FileDown, History, PlusCircle } from 'lucide-react';
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
+import { Database, Map as MapIcon, Play, Activity, Download, RefreshCw, Terminal, TrendingUp, AlertTriangle, ChevronRight, Maximize, X, CheckSquare, Square, Crosshair, Lock, Unlock, FileText, Save, Beaker, MoveUpRight, LineChart, Info, Layers, GripHorizontal, FolderOpen, Plus, Trash2, Upload, ArrowRight, Settings, Spline, ShieldAlert, FileDown, History, PlusCircle, Printer } from 'lucide-react';
 
 import { Well, ExportLayers, ProjectInfo, SurfaceParameter, Project, CsvMapping, InterpolationMethod, HistoricalData } from './types';
 import { SCALES, CENTER_LAT, CENTER_LON, ZOOM, TILE_SIZE, CHEMICALS } from './constants';
@@ -76,8 +77,8 @@ export default function GroundwaterApp() {
   const [isViewLocked, setIsViewLocked] = useState(false);
   const [contourInterval, setContourInterval] = useState(0.5);
   
-  // Draggable Table
-  const [tablePos, setTablePos] = useState({ x: 520, y: 20 });
+  // Draggable Table - Updated default position to offset from corner
+  const [tablePos, setTablePos] = useState({ x: 460, y: 40 });
   const [isDraggingTable, setIsDraggingTable] = useState(false);
 
   // Info Cards
@@ -100,6 +101,7 @@ export default function GroundwaterApp() {
   const [exportLayers, setExportLayers] = useState<ExportLayers>({
       wells: true, tin: true, contours: true, mapLayout: true, hydrograph: true
   });
+  const [isExportingPDF, setIsExportingPDF] = useState(false);
 
   // Map Viewport
   const [selectedScale, setSelectedScale] = useState(SCALES[2]); 
@@ -159,8 +161,12 @@ export default function GroundwaterApp() {
   const BASE_SCALE = 1.5; 
   const currentVisualScale = (40 / (selectedScale?.ftPerInch || 40)) * BASE_SCALE;
   
+  // EXTENDED VIEWPORT HEIGHT: 876 -> 976 to fill whitespace above title block
+  const VIEW_WIDTH = 736;
+  const VIEW_HEIGHT = 976;
+
   const triangles = useMemo(() => {
-      return getTriangles(wells, 736, 856, mapPan.x, mapPan.y, currentVisualScale, surfaceMode, interpolationMethod);
+      return getTriangles(wells, VIEW_WIDTH, VIEW_HEIGHT, mapPan.x, mapPan.y, currentVisualScale, surfaceMode, interpolationMethod);
   }, [wells, mapPan, currentVisualScale, surfaceMode, interpolationMethod]);
 
   const contours = useMemo(() => {
@@ -279,6 +285,51 @@ export default function GroundwaterApp() {
       addToLog("Downloaded EDF.csv for GeoTracker upload.");
   };
 
+  // --- PDF EXPORT ---
+  const handleExportPDF = async () => {
+    setIsExportingPDF(true);
+    const element = activeTab === 'exhibitC' 
+        ? document.getElementById('hydrograph-container') 
+        : mapRef.current;
+        
+    if (!element) {
+        setIsExportingPDF(false);
+        return;
+    }
+
+    try {
+        // Use html2canvas to capture the visual representation
+        const canvas = await html2canvas(element as HTMLElement, {
+            scale: 2, // Higher scale for better resolution
+            useCORS: true,
+            logging: false,
+            backgroundColor: '#ffffff'
+        });
+
+        // Setup PDF
+        // Map is typically Portrait 8.5x11
+        // Hydrograph is typically Landscape 11x17 or 8.5x11
+        const isHydro = activeTab === 'exhibitC';
+        const orientation = isHydro ? 'landscape' : 'portrait';
+        
+        const pdf = new jsPDF({
+            orientation: orientation,
+            unit: 'px',
+            format: [canvas.width / 2, canvas.height / 2] // Match the visible size (canvas is 2x)
+        });
+
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, canvas.width / 2, canvas.height / 2);
+        pdf.save(`${projectInfo?.jobNumber}_${activeTab}.pdf`);
+        
+    } catch (err) {
+        console.error("PDF Generation Failed:", err);
+        alert("Failed to generate PDF. Check console for details.");
+    } finally {
+        setIsExportingPDF(false);
+    }
+  };
+
+
   // --- HISTORY EDITING HANDLERS ---
   const handleOpenHistory = (id: string) => {
       setActiveHistoryWellId(id);
@@ -327,11 +378,11 @@ export default function GroundwaterApp() {
   // --- GIS HANDLERS ---
   const handleAutoFit = () => {
     if (wells.length === 0) return;
-    const projected = wells.map(w => project(w.lat, w.lon, CENTER_LAT, CENTER_LON, ZOOM, 736, 856));
+    const projected = wells.map(w => project(w.lat, w.lon, CENTER_LAT, CENTER_LON, ZOOM, VIEW_WIDTH, VIEW_HEIGHT));
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     projected.forEach(p => {
-        const rawX = p.x - (736/2);
-        const rawY = p.y - (856/2);
+        const rawX = p.x - (VIEW_WIDTH/2);
+        const rawY = p.y - (VIEW_HEIGHT/2);
         if (rawX < minX) minX = rawX;
         if (rawX > maxX) maxX = rawX;
         if (rawY < minY) minY = rawY;
@@ -340,8 +391,8 @@ export default function GroundwaterApp() {
     const buffer = 50;
     const widthPx = (maxX - minX) + (buffer * 2);
     const heightPx = (maxY - minY) + (buffer * 2);
-    const fitX = 736 / widthPx;
-    const fitY = 856 / heightPx;
+    const fitX = VIEW_WIDTH / widthPx;
+    const fitY = VIEW_HEIGHT / heightPx;
     const requiredRatio = Math.min(fitX, fitY);
     const idealFtPerInch = 60 / requiredRatio;
     const bestScale = SCALES.find(s => s.ftPerInch >= idealFtPerInch) || SCALES[SCALES.length - 1];
@@ -596,6 +647,14 @@ export default function GroundwaterApp() {
           </div>
           <div className="flex items-center gap-3">
              <button onClick={runAutomation} disabled={isRunning} className={`flex items-center gap-2 px-4 py-1.5 rounded text-sm font-medium transition-all ${isRunning ? 'bg-slate-700 text-slate-400 cursor-not-allowed' : 'bg-green-600 hover:bg-green-500 text-white'}`}>{isRunning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />} Run Compliance Check</button>
+             
+             {/* EXPORT PDF BUTTON */}
+             {(activeTab === 'exhibitA' || activeTab === 'exhibitB' || activeTab === 'exhibitC') && (
+                 <button onClick={handleExportPDF} disabled={isExportingPDF} className={`flex items-center gap-2 px-4 py-1.5 rounded text-sm font-medium transition-all ${isExportingPDF ? 'bg-slate-700 text-slate-400' : 'bg-red-600 hover:bg-red-500 text-white'}`}>
+                     {isExportingPDF ? <RefreshCw className="w-4 h-4 animate-spin"/> : <Printer className="w-4 h-4" />} Export PDF
+                 </button>
+             )}
+
              <button onClick={() => setShowExportModal(true)} className="flex items-center gap-2 px-4 py-1.5 rounded text-sm font-medium bg-blue-600 hover:bg-blue-500 text-white"><Download className="w-4 h-4" /> Export DWF/DXF</button>
           </div>
         </header>
@@ -719,12 +778,13 @@ export default function GroundwaterApp() {
                    <div ref={mapRef} className="relative bg-white shadow-2xl overflow-hidden" style={{ width: '816px', height: '1056px', flexShrink: 0, cursor: isProbeActive ? 'crosshair' : (isViewLocked ? 'default' : (isDragging ? 'grabbing' : 'grab')) }} onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp}>
                       {isProbeActive && probeValue !== null && (<div style={{ left: probePos.x + 15, top: probePos.y + 15 }} className="absolute z-50 bg-slate-900/90 text-white text-xs px-2 py-1 rounded shadow-xl border border-slate-700 pointer-events-none whitespace-nowrap"><div className="font-bold text-blue-300">{surfaceMode === 'elevation' ? 'Elevation' : 'Concentration'}: {probeValue.toFixed(2)}</div></div>)}
                       <svg width="100%" height="100%" viewBox="0 0 816 1056">
-                        <defs><clipPath id="viewportClip"><rect x="40" y="40" width="736" height="856" /></clipPath></defs>
+                        {/* EXTENDED VIEWPORT HEIGHT */}
+                        <defs><clipPath id="viewportClip"><rect x="40" y="40" width={VIEW_WIDTH} height={VIEW_HEIGHT} /></clipPath></defs>
                         <g clipPath="url(#viewportClip)">
-                             <foreignObject x="40" y="40" width="736" height="856" className="pointer-events-none">
+                             <foreignObject x="40" y="40" width={VIEW_WIDTH} height={VIEW_HEIGHT} className="pointer-events-none">
                                  <div className="w-full h-full relative overflow-hidden">
                                      <div className="absolute inset-0 bg-slate-100"></div>
-                                     {renderMapTiles(736, 856)}
+                                     {renderMapTiles(VIEW_WIDTH, VIEW_HEIGHT)}
                                  </div>
                              </foreignObject>
                             <g transform={`translate(${40}, ${40})`}>
@@ -749,7 +809,7 @@ export default function GroundwaterApp() {
                                      );
                                  })}
                                  {wells.map(well => {
-                                    const p = project(well.lat, well.lon, CENTER_LAT, CENTER_LON, ZOOM, 736, 856);
+                                    const p = project(well.lat, well.lon, CENTER_LAT, CENTER_LON, ZOOM, VIEW_WIDTH, VIEW_HEIGHT);
                                     const px = (p.x * currentVisualScale) + mapPan.x;
                                     const py = (p.y * currentVisualScale) + mapPan.y;
                                     if(px < -50 || px > 900 || py < -50 || py > 1000) return null;
@@ -781,7 +841,8 @@ export default function GroundwaterApp() {
                             </g>
                              <g transform="translate(40, 40)">
                                  <g transform="translate(30, 40)"><circle r="15" fill="white" stroke="black" strokeWidth="1" opacity="0.8"/><path d="M 0 -10 L -6 4 L 0 2 L 6 4 Z" fill="black" /><text y="-14" textAnchor="middle" fontSize="10" fontWeight="bold">N</text></g>
-                                 <g transform="translate(30, 810)"><rect width={(selectedScale?.ftPerInch || 40) * 2} height="4" fill="black" /><rect width={(selectedScale?.ftPerInch || 40) * 2} height="4" fill="white" stroke="black" x="0" y="4"/><text x="0" y="-5" fontSize="10">0'</text><text x={(selectedScale?.ftPerInch || 40) * 2} y="-5" fontSize="10" textAnchor="end">{(selectedScale?.ftPerInch || 40) * 2}'</text><text x="0" y="20" fontSize="10">Scale: {selectedScale?.label || '1" = 40\''}</text></g>
+                                 {/* Adjusted Scale Bar Position */}
+                                 <g transform="translate(30, 840)"><rect width={(selectedScale?.ftPerInch || 40) * 2} height="4" fill="black" /><rect width={(selectedScale?.ftPerInch || 40) * 2} height="4" fill="white" stroke="black" x="0" y="4"/><text x="0" y="-5" fontSize="10">0'</text><text x={(selectedScale?.ftPerInch || 40) * 2} y="-5" fontSize="10" textAnchor="end">{(selectedScale?.ftPerInch || 40) * 2}'</text><text x="0" y="20" fontSize="10">Scale: {selectedScale?.label || '1" = 40\''}</text></g>
                                  <g transform={`translate(${tablePos.x}, ${tablePos.y})`} onMouseDown={handleTableMouseDown} style={{ cursor: 'move' }}>
                                      <rect x="0" y="0" width="220" height="15" fill="#e2e8f0" stroke="black" strokeWidth="1" />
                                      <text x="110" y="10" textAnchor="middle" fontSize="9" fontWeight="bold" fill="black" className="uppercase tracking-widest">{surfaceMode === 'elevation' ? 'Groundwater Data' : 'Analytical Results'}</text>
@@ -789,7 +850,8 @@ export default function GroundwaterApp() {
                                      <rect x="0" y="15" width="220" height={15 + (wells.length * 15)} fill="white" stroke="black" strokeWidth="1" />
                                      <line x1="0" y1="30" x2="220" y2="30" stroke="black" strokeWidth="1" />
                                      <text x="10" y="25" fontSize="8" fontWeight="bold">ID</text><text x="50" y="25" fontSize="8" fontWeight="bold">DATE</text>
-                                     {surfaceMode === 'elevation' ? (<><text x="110" y="25" fontSize="8" fontWeight="bold">DTW</text><text x="160" y="25" fontSize="8" fontWeight="bold">ELEV</text></>) : (<><text x="110" y="25" fontSize="8" fontWeight="bold">CONC ({CHEMICALS[surfaceMode]?.unit})</text><text x="180" y="25" fontSize="8" fontWeight="bold">MCL</text></>)}
+                                     {/* Fixed ELEV header alignment */}
+                                     {surfaceMode === 'elevation' ? (<><text x="110" y="25" fontSize="8" fontWeight="bold">DTW</text><text x="185" y="25" fontSize="8" fontWeight="bold">ELEV</text></>) : (<><text x="110" y="25" fontSize="8" fontWeight="bold">CONC ({CHEMICALS[surfaceMode]?.unit})</text><text x="180" y="25" fontSize="8" fontWeight="bold">MCL</text></>)}
                                      <line x1="45" y1="15" x2="45" y2={30 + (wells.length * 15)} stroke="black" strokeWidth="0.5" />
                                      <line x1="105" y1="15" x2="105" y2={30 + (wells.length * 15)} stroke="black" strokeWidth="0.5" />
                                      <line x1="175" y1="15" x2="175" y2={30 + (wells.length * 15)} stroke="black" strokeWidth="0.5" />
@@ -846,7 +908,8 @@ export default function GroundwaterApp() {
                   <button onClick={() => setShowTrendLine(!showTrendLine)} className={`flex items-center gap-1 text-xs px-2 py-1 rounded border ${showTrendLine ? 'bg-blue-600 border-blue-500 text-white' : 'bg-slate-700 border-slate-600 text-slate-300 hover:bg-slate-600'}`}><LineChart className="w-3 h-3" /> Trend Line</button>
                </div>
                
-               <div className="relative bg-white shadow-2xl overflow-hidden" style={{ width: '1632px', height: '1056px', flexShrink: 0 }}>
+               {/* Added ID for HTML2Canvas */}
+               <div id="hydrograph-container" className="relative bg-white shadow-2xl overflow-hidden" style={{ width: '1632px', height: '1056px', flexShrink: 0 }}>
                   <svg width="100%" height="100%" viewBox="0 0 1632 1056">
                      <TitleBlock sheetTitle={projectInfo.sheet3Title} scale="N.T.S." sheetNumber="3" width={1632} height={1056} projectName={projectInfo.projectName} projectAddress={projectInfo.projectAddress} jobNumber={projectInfo.jobNumber} date={projectInfo.date} drawnBy={projectInfo.drawnBy} checkedBy={projectInfo.checkedBy} />
                      <g transform="translate(100, 100)">
