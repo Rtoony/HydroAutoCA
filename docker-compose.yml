@@ -1,0 +1,77 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: hydroautoca-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hydroautoca}
+      POSTGRES_USER: ${POSTGRES_USER:-hydroautoca}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD via Vaultwarden/nexus-svc-inject}
+    volumes:
+      - hydroautoca-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  backend:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: hydroautoca-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-hydroautoca}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD via Vaultwarden/nexus-svc-inject}@db:5432/${POSTGRES_DB:-hydroautoca}?schema=public
+      PORT: 3001
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8080}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET via Vaultwarden/nexus-svc-inject}
+      NODE_ENV: production
+      PYTHON_BIN: ${PYTHON_BIN:-/usr/bin/python3}
+      WORKER_CWD: ${WORKER_CWD:-/app/python}
+      EXPORT_STORAGE_DIR: ${EXPORT_STORAGE_DIR:-/app/var/output}
+      UPLOAD_STORAGE_DIR: ${UPLOAD_STORAGE_DIR:-/app/var/uploads}
+      HYDROAUTOCA_TILE_CACHE_DIR: ${HYDROAUTOCA_TILE_CACHE_DIR:-/app/var/tile-cache}
+      BRANDING_STORAGE_DIR: ${BRANDING_STORAGE_DIR:-/app/var/branding}
+      DEV_AUTH_BYPASS: ${DEV_AUTH_BYPASS:-false}
+    volumes:
+      - ./var/output:/app/var/output
+      - ./var/uploads:/app/var/uploads
+      - ./var/tile-cache:/app/var/tile-cache
+      - ./var/branding:/app/var/branding
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/api/health/ready >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+        VITE_MAPTILER_KEY: ${VITE_MAPTILER_KEY:-}
+    container_name: hydroautoca-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  hydroautoca-postgres:

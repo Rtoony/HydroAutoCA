@@ -1,24 +1,23 @@
 {
-  "name": "hydroautoca",
+  "name": "hydroautoca-production",
   "private": true,
-  "version": "0.0.0",
-  "type": "module",
+  "version": "1.0.0",
+  "workspaces": [
+    "client",
+    "server"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "lucide-react": "0.263.1",
-    "html2canvas": "1.4.1",
-    "jspdf": "2.5.1"
+    "dev": "npm-run-all --parallel dev:server dev:client",
+    "dev:client": "npm --workspace client run dev",
+    "dev:server": "npm --workspace server run dev",
+    "build": "npm run build:server && npm run build:client",
+    "build:client": "npm --workspace client run build",
+    "build:server": "npm --workspace server run build",
+    "prisma:generate": "npm --workspace server run prisma:generate",
+    "prisma:migrate": "npm --workspace server run prisma:migrate",
+    "prisma:migrate:deploy": "npm --workspace server run prisma:migrate:deploy"
   },
   "devDependencies": {
-    "@types/node": "^22.14.0",
-    "@vitejs/plugin-react": "^5.0.0",
-    "typescript": "~5.8.2",
-    "vite": "^6.2.0"
+    "npm-run-all": "^4.1.5"
   }
 }

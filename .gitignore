@@ -11,6 +11,13 @@ node_modules
 dist
 dist-ssr
 *.local
+.env*
+.envrc
+
+var/output
+var/uploads
+var/tile-cache
+var/branding
 
 # Editor directories and files
 .vscode/*
@@ -22,3 +29,4 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+.secrets/

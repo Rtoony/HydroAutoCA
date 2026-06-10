@@ -97,7 +97,7 @@ export default function GroundwaterApp() {
   const [showMCL, setShowMCL] = useState(true);
 
   // Export
-  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportLayers, setExportLayers] = useState<ExportLayers>({
       wells: true, tin: true, contours: true, mapLayout: true, hydrograph: true
   });
@@ -456,7 +456,7 @@ export default function GroundwaterApp() {
     element.download = `${projectInfo.jobNumber}_groundwater_exhibits.dxf`;
     document.body.appendChild(element);
     element.click();
-    setShowExportModal(false);
+    setExportModalOpen(false);
   };
 
   const toggleLayer = (key: keyof ExportLayers) => {
@@ -655,7 +655,7 @@ export default function GroundwaterApp() {
                  </button>
              )}
 
-             <button onClick={() => setShowExportModal(true)} className="flex items-center gap-2 px-4 py-1.5 rounded text-sm font-medium bg-blue-600 hover:bg-blue-500 text-white"><Download className="w-4 h-4" /> Export DWF/DXF</button>
+             <button onClick={() => setExportModalOpen(true)} className="flex items-center gap-2 px-4 py-1.5 rounded text-sm font-medium bg-blue-600 hover:bg-blue-500 text-white"><Download className="w-4 h-4" /> Export DWF/DXF</button>
           </div>
         </header>
 

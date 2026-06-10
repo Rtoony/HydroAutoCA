@@ -1,0 +1,5 @@
+ALTER TABLE "Well"
+ADD COLUMN "surveyedEasting" DOUBLE PRECISION,
+ADD COLUMN "surveyedNorthing" DOUBLE PRECISION,
+ADD COLUMN "geometrySrid" INTEGER,
+ADD COLUMN "geometrySource" TEXT;

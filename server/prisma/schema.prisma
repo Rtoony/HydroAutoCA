@@ -1,0 +1,356 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+enum ProjectRole {
+  OWNER
+  EDITOR
+  VIEWER
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+  DRAFT
+}
+
+enum ImportSourceType {
+  FILE_UPLOAD
+  SAFE_SHARE
+  MANUAL_ENTRY
+}
+
+enum ImportJobStatus {
+  PENDING
+  RUNNING
+  COMPLETE
+  FAILED
+}
+
+enum ExportJobStatus {
+  PENDING
+  RUNNING
+  COMPLETE
+  FAILED
+}
+
+enum ExhibitFormat {
+  PDF
+  DXF
+  CHART
+}
+
+model Organization {
+  id             String                   @id @default(cuid())
+  name           String
+  slug           String                   @unique
+  branding       Json?                    // { logoUrl, address, cityStateZip, phone, website }
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  users          User[]
+  memberships    OrganizationMembership[]
+  projects       Project[]
+  sourceDocuments SourceDocument[]
+  importJobs     ImportJob[]
+}
+
+model User {
+  id             String                   @id @default(cuid())
+  email          String                   @unique
+  name           String
+  organizationId String
+  passwordHash   String?
+  isActive       Boolean                  @default(true)
+  lastLoginAt    DateTime?
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberships    OrganizationMembership[]
+  ownedProjects  Project[]                @relation("ProjectOwner")
+  projectRoles   ProjectMembership[]
+  sourceDocuments SourceDocument[]        @relation("SourceDocumentUploader")
+  importJobs     ImportJob[]              @relation("ImportJobCreator")
+}
+
+model OrganizationMembership {
+  id             String           @id @default(cuid())
+  organizationId String
+  userId         String
+  role           OrganizationRole @default(VIEWER)
+  isDefault      Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+model Project {
+  id                String              @id @default(cuid())
+  organizationId    String
+  ownerId           String
+  slug              String
+  status            ProjectStatus       @default(ACTIVE)
+  projectName       String
+  projectAddress    String?
+  clientName        String?
+  siteName          String?
+  jobNumber         String
+  exhibitDate       String
+  coordinateSystem  String?
+  targetSrid        Int?
+  defaultSheetSize  String?             @default("LETTER_PORTRAIT")
+  viewportConfig    Json?
+  sheet1Title       String
+  sheet2Title       String
+  sheet3Title       String
+  drawnBy           String?
+  checkedBy         String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  organization      Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  owner             User                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  memberships       ProjectMembership[]
+  wells             Well[]
+  sourceDocuments   SourceDocument[]
+  importJobs        ImportJob[]
+  exhibitSpecs      ExhibitSpec[]
+  monitoringEvents  MonitoringEvent[]
+  chartSpecs        ChartSpec[]
+
+  @@index([organizationId])
+  @@index([ownerId])
+  @@unique([organizationId, slug])
+}
+
+model MonitoringEvent {
+  id             String        @id @default(cuid())
+  projectId      String
+  organizationId String
+  name           String        // e.g., "Q1 2026 Monitoring"
+  eventDate      DateTime      // Authoritative date for the round
+  sampleEvents   SampleEvent[]
+  chartSpecs     ChartSpec[]
+  project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([projectId])
+  @@index([organizationId])
+}
+
+model Well {
+  id               String        @id @default(cuid())
+  projectId        String
+  name             String
+  lat              Float
+  lon              Float
+  surveyedEasting  Float?
+  surveyedNorthing Float?
+  geometrySrid     Int?
+  geometrySource   String?
+  toc              Float
+  dtw              Float
+  elevation        Float
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  project          Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sampleEvents     SampleEvent[]
+
+  @@index([projectId])
+  @@unique([projectId, name])
+}
+
+model SampleEvent {
+  id                String           @id @default(cuid())
+  wellId            String
+  monitoringEventId String?
+  sourceDocumentId  String?
+  importJobId       String?
+  sampleDate        DateTime
+  elev              Float
+  nitrate           Float            @default(0)
+  benzene           Float            @default(0)
+  mtbe              Float            @default(0)
+  toluene           Float            @default(0)
+  xylene            Float            @default(0)
+  pce               Float            @default(0)
+  tphG              Float            @default(0)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  well              Well             @relation(fields: [wellId], references: [id], onDelete: Cascade)
+  monitoringEvent   MonitoringEvent? @relation(fields: [monitoringEventId], references: [id], onDelete: SetNull)
+  sourceDocument    SourceDocument?  @relation(fields: [sourceDocumentId], references: [id], onDelete: SetNull)
+  importJob         ImportJob?       @relation(fields: [importJobId], references: [id], onDelete: SetNull)
+
+  @@index([wellId, sampleDate(sort: Desc)])
+  @@index([monitoringEventId])
+  @@index([sourceDocumentId])
+  @@index([importJobId])
+}
+
+model ProjectMembership {
+  id         String      @id @default(cuid())
+  projectId  String
+  userId     String
+  role       ProjectRole @default(VIEWER)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model SourceDocument {
+  id               String          @id @default(cuid())
+  organizationId   String
+  projectId        String?
+  uploadedById     String?
+  sourceType       ImportSourceType
+  displayName      String
+  originalPath     String?
+  storageKey       String
+  mimeType         String?
+  byteSize         Int?
+  sha256           String?
+  extractedMetadata Json?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  organization     Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project          Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  uploadedBy       User?           @relation("SourceDocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  importJobs       ImportJob[]
+  sampleEvents     SampleEvent[]
+
+  @@index([organizationId])
+  @@index([projectId])
+}
+
+model ImportJob {
+  id                String          @id @default(cuid())
+  organizationId    String
+  projectId         String?
+  sourceDocumentId  String?
+  createdById       String?
+  sourceType        ImportSourceType
+  status            ImportJobStatus @default(PENDING)
+  importKind        String
+  summary           Json?
+  errorMessage      String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  completedAt       DateTime?
+  organization      Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project           Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  sourceDocument    SourceDocument? @relation(fields: [sourceDocumentId], references: [id], onDelete: SetNull)
+  createdBy         User?           @relation("ImportJobCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  sampleEvents      SampleEvent[]
+
+  @@index([organizationId, status])
+  @@index([projectId])
+}
+
+model ExhibitSpec {
+  id               String        @id @default(cuid())
+  projectId        String
+  organizationId   String
+  name             String
+  exhibitType      String        // potentiometric | isoconcentration
+  surfaceParameter String        // elevation | benzene | mtbe | toluene | xylene | nitrate | pce | tph_g
+  selectedEventDate String?      // YYYY-MM-DD sampled event date used for authoritative output
+  interpretationBoundary Json?   // GeoJSON Polygon or MultiPolygon in target SRID coordinates for authoritative contour clipping
+  interpretationConfig Json?     // clip refinement + contour label controls for authoritative rendering
+  sheetSize        String        @default("LETTER_PORTRAIT")
+  targetSrid       Int           @default(2226)
+  contourInterval  Float         @default(0.5)
+  basemapSource    String        @default("esri_worldimagery")
+  layerConfig      Json          // { wells, contours, tin, basemap, gradient_arrow, well_labels }
+  titleBlockConfig Json?         // template name + field overrides
+  viewportConfig   Json?         // { center_x, center_y, scale }
+  mapFrameConfig   Json?         // { margin_in, tb_height_in, axis_pad_in }
+  createdAt        DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  project          Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  exportJobs       ExportJob[]
+
+  @@index([projectId])
+  @@index([organizationId])
+  }
+
+  model ChartSpec {
+  id                String           @id @default(cuid())
+  projectId         String
+  organizationId    String
+  monitoringEventId String?          // Optional: link to a specific monitoring event
+  name              String
+  wellIds           String[]         // List of well IDs to include
+  analytes          String[]         // List of chemical parameters
+  startDate         DateTime?
+  endDate           DateTime?
+  sheetSize         String           @default("TABLOID_LANDSCAPE") // 11x17
+  layerConfig       Json?            // Styling/visibility toggles
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  project           Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  monitoringEvent   MonitoringEvent? @relation(fields: [monitoringEventId], references: [id], onDelete: SetNull)
+  exportJobs        ExportJob[]
+
+  @@index([projectId])
+  @@index([organizationId])
+  }
+
+
+model ExportJob {
+  id               String          @id @default(cuid())
+  exhibitSpecId    String?
+  chartSpecId      String?
+  organizationId   String
+  format           ExhibitFormat
+  status           ExportJobStatus @default(PENDING)
+  specSnapshot     Json            // frozen copy of spec at job creation
+  workerVersion    String?
+  dataSnapshotAt   DateTime?       // when project/well data was read
+  basemapMetadata  Json?           // { source, bbox, cache_key, fetched_at }
+  errorMessage     String?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  exhibitSpec      ExhibitSpec?    @relation(fields: [exhibitSpecId], references: [id], onDelete: Cascade)
+  chartSpec        ChartSpec?      @relation(fields: [chartSpecId], references: [id], onDelete: Cascade)
+  artifacts        ExportArtifact[]
+
+  @@index([exhibitSpecId])
+  @@index([chartSpecId])
+  @@index([organizationId, status])
+}
+
+model ExportArtifact {
+  id           String    @id @default(cuid())
+  exportJobId  String
+  filename     String
+  mimeType     String
+  byteSize     Int?
+  storageKey   String
+  sha256       String?
+  createdAt    DateTime  @default(now())
+  exportJob    ExportJob @relation(fields: [exportJobId], references: [id], onDelete: Cascade)
+
+  @@index([exportJobId])
+}
